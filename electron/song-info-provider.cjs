@@ -126,16 +126,17 @@ async function fetchFromNcm(title, artist, duration) {
     if (!best) return undefined;
     const song = best.song;
 
-    const detail = await request(`${NCM_DETAIL_URL}?ids=[${best.id}]`, { headers: { Referer: NCM_REFERER } });
+    // 注意：pickBest 返回 { score, song }，详情/字段必须取 song，不能用 best.id
+    const detail = await request(`${NCM_DETAIL_URL}?ids=[${song.id}]`, { headers: { Referer: NCM_REFERER } });
     const picUrl = detail && detail.songs && detail.songs[0] && detail.songs[0].album && detail.songs[0].album.picUrl;
     if (!picUrl) return undefined;
     const coverBase64 = await downloadCover(picUrl, NCM_REFERER);
     return {
       coverBase64,
-      duration: Number(best.duration) || 0,
+      duration: Number(song.duration) || 0,
       album: (detail.songs[0].album && detail.songs[0].album.name) || '',
-      title: best.name,
-      artist: joinArtistNames(best.artists),
+      title: song.name,
+      artist: joinArtistNames(song.artists),
       source: 'ncm'
     };
   } catch (error) {
@@ -236,4 +237,24 @@ async function fetchSongInfo(title, artist, duration) {
   return result;
 }
 
-module.exports = { fetchSongInfo };
+/** 能同时提供封面的匹配源（酷狗/AMLL 逐字库只有歌词，无封面接口） */
+const COVER_SOURCES = ['ncm', 'qq_music'];
+const COVER_FETCHERS = { ncm: fetchFromNcm, qq_music: fetchFromQq };
+
+/**
+ * 单源封面获取（统一封面+歌词流水线用）。
+ * 不读/写缓存、不做并发仲裁：每次调用都是一次真实网络尝试。
+ * 不支持封面的源返回 undefined，由调用方按"该源不适用封面"处理。
+ */
+async function fetchSongInfoFromSource(source, title, artist, duration) {
+  const fetcher = COVER_FETCHERS[source];
+  if (typeof fetcher !== 'function') return undefined;
+  try {
+    return await fetcher(title, artist, duration);
+  } catch (error) {
+    log(`${source} single-source cover fetch failed: ${error.message}`);
+    return undefined;
+  }
+}
+
+module.exports = { fetchSongInfo, fetchSongInfoFromSource, COVER_SOURCES };

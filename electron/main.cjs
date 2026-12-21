@@ -16,13 +16,13 @@ const path = require('path');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 const {
-  fetchLyric,
   setSourcePriority,
   getSourcePriority,
   ALL_SOURCES,
   SOURCE_LABELS
 } = require('./lyric-provider.cjs');
-const { fetchSongInfo } = require('./song-info-provider.cjs');
+const { fetchCoverAndLyrics } = require('./fetch-pipeline.cjs');
+const songSourceOverrides = require('./song-source-overrides.cjs');
 
 /** 歌词源优先级持久化文件（放在 userData，跨版本保留） */
 function settingsFile() {
@@ -54,6 +54,15 @@ function saveSourcePriority(priority) {
   }
 }
 
+/** 单曲匹配源持久化文件 */
+function overridesFile() {
+  try {
+    return path.join(app.getPath('userData'), 'song-source-overrides.json');
+  } catch {
+    return path.join(app.getAppPath(), 'song-source-overrides.json');
+  }
+}
+
 let win = null;
 let helper = null;
 let helperRestartTimer = null;
@@ -65,8 +74,7 @@ let logStream = null;
 // 联网匹配到的歌曲信息（封面 + 时长兜底）
 let matchedSongKey = '';
 let matchedDuration = 0;
-let songInfoGeneration = 0;
-// 最近一次歌词请求参数（供歌词源优先级调整后重新匹配）
+// 最近一次歌词请求参数（供歌词源优先级调整 / 重新获取 / 单曲指定源后重新匹配）
 let lastLyricQuery = { title: '', artist: '', duration: 0 };
 // 无边框窗口自定义拖拽状态（渲染层在空白处按下时启动）；
 // 默认走 Windows 原生移动循环，helper 不可用时退回主进程轮询定位。
@@ -165,32 +173,60 @@ function songKeyOf(current) {
   return `${String(current.title || '')}\u0001${String(current.artist || '')}\u0001${Math.round(Number(current.durationMs) || 0)}`;
 }
 
-/** 歌曲变化后联网匹配封面与时长（仿照鸿蒙项目：系统只给播放信息，其余联网补全） */
-function maybeFetchSongInfo(current) {
+/**
+ * 统一发起封面 + 歌词匹配：按源顺序，每源最多 3 次，任一失败就重试该源，
+ * 仍失败自动切下一源。切歌 / 重新获取 / 调整优先级 / 单曲指定源都走这里。
+ */
+function runFetch(title, artist, duration, tag) {
+  const cleanTitle = String(title || '');
+  if (!cleanTitle) return Promise.resolve(undefined);
+  const cleanArtist = String(artist || '');
+  const cleanDuration = Math.max(0, Math.round(Number(duration) || 0));
+  const gen = ++generation;
+  lastLyricQuery = { title: cleanTitle, artist: cleanArtist, duration: cleanDuration };
+  const override = songSourceOverrides.getOverride(cleanTitle, cleanArtist);
+  log(`${tag}: title="${cleanTitle}" artist="${cleanArtist}" duration=${cleanDuration} source=${override || 'auto'}`);
+  return fetchCoverAndLyrics({
+    title: cleanTitle,
+    artist: cleanArtist,
+    duration: cleanDuration,
+    sourceOverride: override,
+    shouldAbort: () => gen !== generation,
+    onCover: info => {
+      if (gen !== generation) return;
+      lastCover = String(info.coverBase64 || '');
+      matchedDuration = Number(info.duration) || 0;
+      // 单独推封面，避免覆盖正在走的进度状态
+      sendToRenderer('app:coverUpdate', lastCover);
+      log(`online cover applied: source=${info.source} album=${info.album} duration=${matchedDuration}`);
+    },
+    onLyric: result => {
+      if (gen !== generation) return;
+      log(`lyric result source=${result.source} format=${result.format}`);
+      sendToRenderer('app:lyricResult', result);
+    },
+    onError: message => {
+      if (gen !== generation) return;
+      log('lyric error: ' + message);
+      sendToRenderer('app:lyricError', message);
+    },
+    log: message => log(`[pipeline] ${message}`)
+  });
+}
+
+/** 歌曲变化：清掉上一首封面/时长；实际匹配由渲染层 onPlaybackUpdate → native:fetchLyric 发起 */
+function handleSongChange(current) {
   if (!current) return;
   const title = String(current.title || '');
-  const artist = String(current.artist || '');
   if (title.length === 0) return;
   const key = songKeyOf(current);
   if (key === matchedSongKey) return;
   matchedSongKey = key;
-  const gen = ++songInfoGeneration;
-  // 先清掉上一首的封面/时长，避免新歌匹配期间显示错误专辑图
+  // 新歌匹配期间先清掉旧封面/旧时长，避免显示错误专辑图
   lastCover = '';
   matchedDuration = 0;
   sendToRenderer('app:coverUpdate', '');
-  const duration = Math.round(Number(current.durationMs) || 0);
-  log(`song changed, matching online info: title="${title}" artist="${artist}" duration=${duration}`);
-  fetchSongInfo(title, artist, duration).then(info => {
-    if (gen !== songInfoGeneration || !info) return;
-    lastCover = info.coverBase64;
-    matchedDuration = Number(info.duration) || 0;
-    // 单独推封面，避免覆盖正在走的进度状态
-    sendToRenderer('app:coverUpdate', lastCover);
-    log(`online info applied: source=${info.source} album=${info.album} duration=${matchedDuration}`);
-  }).catch(error => {
-    log('song info failed: ' + error.message);
-  });
+  log(`song changed, waiting for renderer fetch: title="${title}" artist="${String(current.artist || '')}"`);
 }
 
 function handleHelperMessage(message) {
@@ -206,7 +242,7 @@ function handleHelperMessage(message) {
   if (message.type !== 'snapshot') return;
 
   latestPlaybackId = message.current ? String(message.current.sourceAppId || '') : '';
-  maybeFetchSongInfo(message.current);
+  handleSongChange(message.current);
   const playback = mapPlayback(message.current);
   sendToRenderer('app:playbackUpdate', playback);
   const queue = mapQueue(message.sessions);
@@ -304,6 +340,8 @@ function createWindow() {
 
 app.whenReady().then(() => {
   loadSourcePriority();
+  const overrideCount = songSourceOverrides.init(overridesFile());
+  log(`loaded ${overrideCount} per-song source override(s)`);
   createWindow();
 
   globalShortcut.register('F11', toggleFullscreen);
@@ -333,24 +371,14 @@ ipcMain.on('native:notifyReady', () => {
   if (helper) sendHelper({ cmd: 'snapshot' });
 });
 
+/** 切歌后由渲染层触发：统一获取封面 + 歌词 */
 ipcMain.on('native:fetchLyric', (_event, payload) => {
-  const title = String((payload && payload.title) || '');
-  const artist = String((payload && payload.artist) || '');
-  const duration = Number((payload && payload.duration) || 0);
-  const gen = ++generation;
-  lastLyricQuery = { title, artist, duration };
-  log(`fetchLyric title="${title}" artist="${artist}" duration=${duration}`);
-  fetchLyric(title, artist, duration, gen,
-    result => {
-      if (gen !== generation) return;
-      log(`lyric result source=${result.source} format=${result.format}`);
-      sendToRenderer('app:lyricResult', result);
-    },
-    message => {
-      if (gen !== generation) return;
-      log('lyric error: ' + message);
-      sendToRenderer('app:lyricError', message);
-    });
+  runFetch(
+    (payload && payload.title) || '',
+    (payload && payload.artist) || '',
+    (payload && payload.duration) || 0,
+    'fetchLyric'
+  );
 });
 
 /** 读取歌词源优先级与全部源列表（含中文名） */
@@ -367,19 +395,36 @@ ipcMain.on('native:setLyricSources', (_event, priority) => {
   saveSourcePriority(priority);
   log('source priority applied: ' + getSourcePriority().join(' > '));
   if (lastLyricQuery.title) {
-    const gen = ++generation;
     const { title, artist, duration } = lastLyricQuery;
-    fetchLyric(title, artist, duration, gen,
-      result => {
-        if (gen !== generation) return;
-        log(`re-fetch lyric source=${result.source} format=${result.format}`);
-        sendToRenderer('app:lyricResult', result);
-      },
-      message => {
-        if (gen !== generation) return;
-        sendToRenderer('app:lyricError', message);
-      });
+    runFetch(title, artist, duration, 'priority-change');
   }
+});
+
+/** 读取当前歌曲单独指定的匹配源（'' 表示跟随全局优先级） */
+ipcMain.on('native:getSongSource', (event, payload) => {
+  event.returnValue = songSourceOverrides.getOverride(
+    (payload && payload.title) || '',
+    (payload && payload.artist) || ''
+  );
+});
+
+/** 为当前歌曲单独指定匹配源；空串清除。保存后立即按新源重新获取 */
+ipcMain.on('native:setSongSource', (_event, payload) => {
+  const title = String((payload && payload.title) || '');
+  const artist = String((payload && payload.artist) || '');
+  const source = String((payload && payload.source) || '');
+  const duration = Number((payload && payload.duration) || 0);
+  const applied = songSourceOverrides.setOverride(title, artist, source);
+  log(`per-song source set: title="${title}" artist="${artist}" source=${applied || 'auto'}`);
+  if (title) runFetch(title, artist, duration, 'song-source-change');
+});
+
+/** 更多面板「重新获取封面歌词」：绕过缓存，按当前源设置重新走完整重试链 */
+ipcMain.on('native:refetchCurrent', (_event, payload) => {
+  const title = String((payload && payload.title) || lastLyricQuery.title || '');
+  const artist = String((payload && payload.artist) || lastLyricQuery.artist || '');
+  const duration = Number((payload && payload.duration) || lastLyricQuery.duration || 0);
+  if (title) runFetch(title, artist, duration, 'manual-refetch');
 });
 
 ipcMain.on('native:seekTo', (_event, positionMs) => {

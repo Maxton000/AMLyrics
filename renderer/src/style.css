@@ -111,7 +111,6 @@ body {
 .bg-render {
   cursor: move;
 }
-.amll-clock,
 .flip-cover,
 .player-track-row,
 .player-track-row *,
@@ -334,29 +333,6 @@ body {
   background: rgba(255, 255, 255, 0.92);
 }
 
-/* 时钟（封面正上方，仿 TabletDeskClock 音乐页）：字号由 JS 按封面宽度设置 */
-.amll-clock {
-  flex: none;
-  box-sizing: border-box;
-  text-align: center;
-  font-family: 'Inter', 'PingFang SC', 'HarmonyOS Sans', 'Microsoft YaHei', sans-serif;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-  color: rgba(255, 255, 255, 0.92);
-  margin: 12px 0 10px;
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
-  /* 与封面同款 620ms 曲线插值宽度/字号，FLIP 位移由 JS 补间 */
-  transition: width 0.62s cubic-bezier(0.16, 1, 0.3, 1),
-    font-size 0.62s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* 歌词页：时钟随封面缩到顶部标题栏，仍保持显示（不再隐藏） */
-
 /* 窗口控制：右上角 hover 滑出的最小化/关闭按钮（Electron 无边框窗口） */
 .window-controls {
   position: fixed;
@@ -517,7 +493,30 @@ body {
   font-weight: 600;
 }
 
-/* 开关（更多面板：显示时钟等布尔项） */
+/* 更多面板：重新获取封面 + 歌词 */
+.more-refetch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  border-radius: 12px;
+  background: #1AA869;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 12px 16px;
+  margin-bottom: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.more-refetch i { font-size: 13px; }
+.more-refetch:active { background: #178f5a; transform: scale(0.98); }
+
+/* 开关（更多面板布尔项通用样式，保留供后续布尔设置项复用） */
 .toggle-switch {
   position: relative;
   width: 46px;
@@ -684,6 +683,42 @@ body {
 
 .source-btn:active:not(:disabled) {
   background: rgba(255, 255, 255, 0.26);
+}
+
+/* 当前歌曲匹配源：自动 + 各源快捷选择 */
+.song-source-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 2px 4px;
+}
+
+.song-source-chip {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.song-source-chip.active {
+  background: #1AA869;
+  border-color: #1AA869;
+  color: #ffffff;
+}
+
+.song-source-chip:active { background: rgba(255, 255, 255, 0.2); }
+.song-source-chip.active:active { background: #178f5a; }
+
+.song-source-hint {
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 11px;
+  padding: 0 2px 2px;
 }
 
 .queue-sheet {

@@ -26,3 +26,7 @@ desktop.ini
 # 本地临时目录
 .tmp-gh/
 .build-check/
+
+# 宣传片工具产物（脚本保留，媒体产物不入库）
+tools/promo/out/
+tools/promo/.udata*/

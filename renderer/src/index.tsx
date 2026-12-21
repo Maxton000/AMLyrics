@@ -24,7 +24,7 @@ import type { LyricLineMouseEvent } from '@applemusic-like-lyrics/core';
 import type { LyricLine } from '@applemusic-like-lyrics/lyric';
 import { parseLyric } from './lyricParse';
 import type { LyricFetchResult, NowPlayingInfo, PlaybackState, QueueItem } from './bridge';
-import { nativeFetchLyric, nativeLog, nativeNotifyReady, nativeSeekTo, nativeSendCommand, nativeSetStatusBarStyle, nativeClose, nativeMinimize, nativeDragStart, nativeDragEnd, nativeToggleFullscreen, nativeGetLyricSources, nativeSetLyricSources, registerAppHandlers } from './bridge';
+import { nativeFetchLyric, nativeLog, nativeNotifyReady, nativeSeekTo, nativeSendCommand, nativeSetStatusBarStyle, nativeClose, nativeMinimize, nativeDragStart, nativeDragEnd, nativeToggleFullscreen, nativeGetLyricSources, nativeSetLyricSources, nativeGetSongSource, nativeSetSongSource, nativeRefetchCurrent, registerAppHandlers } from './bridge';
 import type { LyricSourcesConfig } from './bridge';
 import '@applemusic-like-lyrics/core/style.css';
 import '@fortawesome/fontawesome-free/css/fontawesome.min.css';
@@ -66,9 +66,6 @@ const EMPTY_PLAYBACK: NowPlayingInfo = {
 /** 歌词显示偏好 localStorage 键 */
 const PREF_KEY_TRANSLATION: string = 'amlyrics.showTranslation';
 const PREF_KEY_ROMAJI: string = 'amlyrics.showRomaji';
-/** 时钟显示偏好（与 TabletDeskClock 音乐页一致） */
-const PREF_KEY_CLOCK: string = 'amlyrics.showClock';
-const PREF_KEY_CLOCK_SECONDS: string = 'amlyrics.clockSeconds';
 /** 歌词字体大小档位 / 歌词时差（毫秒）——与鸿蒙端一致 */
 const PREF_KEY_FONT_SCALE: string = 'amlyrics.lyricFontScale';
 const PREF_KEY_OFFSET_MS: string = 'amlyrics.lyricOffsetMs';
@@ -360,16 +357,9 @@ const App: React.FC = () => {
   const [hasRomaji, setHasRomaji] = useState<boolean>(false);
   const [showTranslation, setShowTranslation] = useState<boolean>(() => readPreference(PREF_KEY_TRANSLATION, true));
   const [showRomaji, setShowRomaji] = useState<boolean>(() => readPreference(PREF_KEY_ROMAJI, true));
-  // 时钟：默认显示，秒开关默认关（与 TabletDeskClock 音乐页一致）
-  const [showClock, setShowClock] = useState<boolean>(() => readPreference(PREF_KEY_CLOCK, true));
-  const [clockSeconds, setClockSeconds] = useState<boolean>(() => readPreference(PREF_KEY_CLOCK_SECONDS, false));
-  const [clockText, setClockText] = useState<string>('');
-  const [clockFontSize, setClockFontSize] = useState<number>(42);
   // 背景渲染（Pixi + WebGL）体积大、初始化慢：延后到首帧之后再挂载，
   // 让窗口先黑底显示出来，避免启动时白屏/卡住几百毫秒。
   const [bgReady, setBgReady] = useState<boolean>(false);
-  const [clockWidth, setClockWidth] = useState<number>(420);
-  const clockRef = useRef<HTMLDivElement>(null);
   const prevIconRef = useRef<ArrowHandle | null>(null);
   const nextIconRef = useRef<ArrowHandle | null>(null);
   // 更多面板：字体大小 / 时差 / 歌词源优先级（与鸿蒙端 + 自定义歌词源一致）
@@ -380,6 +370,8 @@ const App: React.FC = () => {
   });
   const [lyricOffsetMs, setLyricOffsetMs] = useState<number>(() => Math.round(readNumericPreference(PREF_KEY_OFFSET_MS, 0)));
   const [sourcesConfig, setSourcesConfig] = useState<LyricSourcesConfig>({ priority: [], all: [], labels: {} });
+  /** 当前歌曲单独指定的匹配源（'' = 跟随全局优先级） */
+  const [songSource, setSongSource] = useState<string>('');
   const [toast, setToast] = useState<string>('');
   const toastTimerRef = useRef<number>(0);
   const coverSwipeStartXRef = useRef<number | null>(null);
@@ -402,7 +394,6 @@ const App: React.FC = () => {
     meta?: FlipRect;
     actions?: FlipRect;
     fixed?: FlipRect;
-    clock?: FlipRect;
     coverRadius?: number;
   }>({});
   const prevModeRef = useRef<ViewMode>('player');
@@ -570,48 +561,6 @@ const App: React.FC = () => {
     };
   }, [isFullscreen]);
 
-  // ===================== 时钟（仿 TabletDeskClock 音乐页） =====================
-
-  /** 按秒/分对齐节拍刷新时钟文本 */
-  useEffect(() => {
-    let timer = 0;
-    const pad = (n: number): string => (n < 10 ? `0${n}` : `${n}`);
-    const renderClock = (): void => {
-      const d = new Date();
-      let text = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      if (clockSeconds) text += `:${pad(d.getSeconds())}`;
-      setClockText(text);
-    };
-    const tick = (): void => {
-      window.clearTimeout(timer);
-      if (!showClock) return;
-      renderClock();
-      const step = clockSeconds ? 1000 : 60000;
-      const now = Date.now();
-      timer = window.setTimeout(tick, step - (now % step) + 8);
-    };
-    tick();
-    return (): void => { window.clearTimeout(timer); };
-  }, [showClock, clockSeconds]);
-
-  /** 宽度与字号跟随封面（42px @ 460px 封面，与 TabletDeskClock 一致） */
-  useEffect(() => {
-    if (!showClock) return;
-    const measure = (): void => {
-      const cover = coverWrapRef.current;
-      if (!cover) return;
-      const w = cover.getBoundingClientRect().width;
-      if (w > 0) {
-        setClockWidth(w);
-        setClockFontSize(Math.round(w * 0.0913));
-      }
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    if (coverWrapRef.current) observer.observe(coverWrapRef.current);
-    return (): void => { observer.disconnect(); };
-  }, [showClock, viewMode]);
-
   // ===================== 播放页 / 歌词页过渡 =====================
 
   /** 取消元素上仍在播放的 FLIP 动画（防止中途切换时按动画中的位置测量） */
@@ -632,7 +581,6 @@ const App: React.FC = () => {
     cancelFlip(metaRef.current);
     cancelFlip(actionsRef.current);
     cancelFlip(fixedRef.current);
-    cancelFlip(clockRef.current);
     let coverRadius: number | undefined = undefined;
     const coverEl = coverWrapRef.current;
     if (coverEl !== null) {
@@ -649,7 +597,6 @@ const App: React.FC = () => {
       meta: metaRef.current !== null ? rectOf(metaRef.current) : undefined,
       actions: actionsRef.current !== null ? rectOf(actionsRef.current) : undefined,
       fixed: fixedRef.current !== null ? rectOf(fixedRef.current) : undefined,
-      clock: clockRef.current !== null ? rectOf(clockRef.current) : undefined,
       coverRadius,
     };
     setViewMode(next);
@@ -691,23 +638,6 @@ const App: React.FC = () => {
       }
       flipTo(coverEl, first.cover, rectOf(coverEl), 620, 'cubic-bezier(0.16, 1, 0.3, 1)', true,
         first.coverRadius, lastRadius);
-    }
-    // 时钟跟随封面：与封面同款 620ms 曲线，用文字中心点算 dx（宽度会随封面变化瞬变），
-    // 只做纯 translate（尺寸由 CSS width/font-size 过渡同步插值）——与 TabletDeskClock 一致
-    const clockEl = clockRef.current;
-    if (clockEl !== null && first.clock !== undefined) {
-      const lastRect: FlipRect = rectOf(clockEl);
-      const oldCx: number = first.clock.left + first.clock.width / 2;
-      const nowCx: number = lastRect.left + lastRect.width / 2;
-      const dx: number = oldCx - nowCx;
-      const dy: number = first.clock.top - lastRect.top;
-      if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) {
-        clockEl.style.transformOrigin = '0 0';
-        clockEl.animate(
-          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
-          { duration: 620, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'none' }
-        );
-      }
     }
     if (metaEl !== null && first.meta !== undefined) {
       flipTo(metaEl, first.meta, rectOf(metaEl), 480, 'cubic-bezier(0.16, 1, 0.3, 1)', false);
@@ -823,12 +753,12 @@ const App: React.FC = () => {
   }, []);
 
   /** 判断按下目标是否是可拖动窗口的空白区域：
-   *  只要不在任何交互控件内（按钮/封面/时钟/进度条/歌词/面板/窗口控制），
+   *  只要不在任何交互控件内（按钮/封面/进度条/歌词/面板/窗口控制），
    *  就视为可拖动——播放页封面四周留白、歌词页标题栏与歌词外间隙都能拖。 */
   const isWindowDragHandle = useCallback((target: EventTarget | null): boolean => {
     if (!(target instanceof Element)) return false;
     return target.closest(
-      'button, .flip-cover, .amll-clock, .player-track-row, .progress-track, ' +
+      'button, .flip-cover, .player-track-row, .progress-track, ' +
       '.lyric-player-wrap, .player-fixed, .window-controls, .more-sheet, .menu-backdrop, .toast'
     ) === null;
   }, []);
@@ -926,11 +856,20 @@ const App: React.FC = () => {
       : p.position;
     // 注意：不要在这里逐条写日志（500ms 一次 IPC + 磁盘追加会拖慢主进程）
     const newKey: string = `${p.title}\u0001${p.artist}`;
+    const isNewSong: boolean = newKey !== songKeyRef.current;
     setPlayback(p);
+
+    // 暂停时保持已显示进度：系统 SMTC 的进度无法可靠匹配，暂停快照常把 position 报成
+    // 0（回滚到 00:00）。同一首歌暂停期间一律沿用上次显示值；首次进入（尚无显示值）
+    // 或切歌时用系统值初始化，避免把新歌进度错误保留成上一首的数值。
+    const effective: number = (!isNewSong && p.state === 'paused' && liveTimeRef.current > 0)
+      ? liveTimeRef.current
+      : compensated;
+
     // 拖动进度条期间：不覆盖拖动预览位置，其余状态正常更新
     if (!progressDraggingRef.current) {
-      baseRef.current = { position: compensated, state: p.state, syncTime: performance.now() };
-      setCurrentTime(Math.floor(compensated));
+      baseRef.current = { position: effective, state: p.state, syncTime: performance.now() };
+      setCurrentTime(Math.floor(effective));
     }
     if (p.state === 'idle') {
       songKeyRef.current = '';
@@ -939,9 +878,10 @@ const App: React.FC = () => {
       leaveManualMode(false);
       return;
     }
-    if (newKey !== songKeyRef.current) {
-      // 切歌：清空歌词，请求新歌词（歌名+时长双重匹配，由原生侧校验时长）
+    if (isNewSong) {
+      // 切歌：清空歌词，读取该曲单独指定的匹配源，再请求新歌词（歌名+时长双重匹配）
       songKeyRef.current = newKey;
+      setSongSource(nativeGetSongSource(p.title, p.artist));
       setLyricLines([]);
       setHasLyric(false);
       leaveManualMode(false);
@@ -1204,6 +1144,35 @@ const App: React.FC = () => {
     nativeSetLyricSources(next);
   };
 
+  /** 重新获取封面 + 歌词：绕过缓存，按源重试 3 次后依次切换 */
+  const onRefetch = (): void => {
+    if (playback.title.length === 0) {
+      showToast('未检测到播放，无法重新获取');
+      return;
+    }
+    nativeRefetchCurrent(playback.title, playback.artist, playback.duration);
+    setMoreOpen(false);
+    showToast('正在重新获取封面与歌词…');
+  };
+
+  /** 为当前歌曲指定匹配源；'' = 跟随全局优先级。点已选中的源则直接重取一次 */
+  const chooseSongSource = (source: string): void => {
+    if (playback.title.length === 0) {
+      showToast('未检测到播放，无法指定匹配源');
+      return;
+    }
+    if (source === songSource) {
+      nativeRefetchCurrent(playback.title, playback.artist, playback.duration);
+      showToast(`正在从「${sourcesConfig.labels[source] || source}」重新获取…`);
+      return;
+    }
+    setSongSource(source);
+    nativeSetSongSource(playback.title, playback.artist, source, playback.duration);
+    showToast(source.length === 0
+      ? '已恢复自动匹配（按源优先级）'
+      : `已为当前歌曲指定：${sourcesConfig.labels[source] || source}`);
+  };
+
   /** 注册桥接处理器并通知原生就绪 */
   useEffect(() => {
     registerAppHandlers({
@@ -1213,6 +1182,8 @@ const App: React.FC = () => {
       onCoverUpdate,
       onLowFreqUpdate,
       onQueueUpdate,
+      // Windows 端无音量通道（主进程不会推 app:volumeUpdate），保留空实现满足桥接契约
+      onVolumeUpdate: (_volume: number, _max: number): void => { /* no-op */ },
     });
     // 读取歌词源优先级配置
     const config = nativeGetLyricSources();
@@ -1282,27 +1253,6 @@ const App: React.FC = () => {
       {/* 统一视图：顶部动画区 + 歌词层 + 底部固定控制区 */}
       <div className={`player-view ${playing ? 'playing' : 'paused'}${viewMode === 'lyrics' ? ' lyrics-mode' : ''}`}>
         <div className="player-top" ref={topRef}>
-          {showClock && (
-            <div
-              ref={clockRef}
-              className={`amll-clock${clockSeconds ? ' with-seconds' : ''}`}
-              style={{ fontSize: `${clockFontSize}px`, width: `${clockWidth}px` }}
-              onClick={(): void => {
-                const next: boolean = !clockSeconds;
-                setClockSeconds(next);
-                persistPreference(PREF_KEY_CLOCK_SECONDS, next);
-              }}
-              onContextMenu={(e: React.MouseEvent): void => {
-                e.preventDefault();
-                setShowClock(false);
-                persistPreference(PREF_KEY_CLOCK, false);
-                showToast('时钟已隐藏，可在“更多 → 显示时钟”中恢复');
-              }}
-              title="点击切换秒数 · 右键隐藏时钟"
-            >
-              {clockText}
-            </div>
-          )}
           <div className="flip-cover" ref={coverWrapRef}
             onPointerDown={onCoverPointerDown}
             onPointerUp={onCoverPointerUp}>
@@ -1452,20 +1402,10 @@ const App: React.FC = () => {
               </button>
             </div>
             <div className="more-body">
-              <div className="more-row">
-                <span className="more-label">显示时钟</span>
-                <button
-                  className={`toggle-switch${showClock ? ' on' : ''}`}
-                  onClick={(): void => {
-                    const next: boolean = !showClock;
-                    setShowClock(next);
-                    persistPreference(PREF_KEY_CLOCK, next);
-                  }}
-                  aria-label="显示时钟"
-                  aria-pressed={showClock}>
-                  <span className="toggle-knob" />
-                </button>
-              </div>
+              <button className="more-refetch" onClick={onRefetch} aria-label="重新获取封面歌词">
+                <i className="fa-solid fa-rotate-right" aria-hidden="true" />
+                重新获取封面歌词
+              </button>
               <div className="more-row">
                 <span className="more-label">字体大小</span>
                 <div className="stepper">
@@ -1510,6 +1450,23 @@ const App: React.FC = () => {
                   </div>
                 ))}
               </div>
+              <div className="more-section-title">当前歌曲匹配源</div>
+              <div className="song-source-grid">
+                <button
+                  className={`song-source-chip${songSource.length === 0 ? ' active' : ''}`}
+                  onClick={(): void => chooseSongSource('')}>
+                  自动（按优先级）
+                </button>
+                {sourcesConfig.all.map((source: string): React.ReactElement => (
+                  <button
+                    key={source}
+                    className={`song-source-chip${songSource === source ? ' active' : ''}`}
+                    onClick={(): void => chooseSongSource(source)}>
+                    {sourcesConfig.labels[source] || source}
+                  </button>
+                ))}
+              </div>
+              <div className="song-source-hint">指定后仅对本曲生效；该源 3 次仍不匹配会按顺序回退其余源</div>
             </div>
           </div>
         </div>

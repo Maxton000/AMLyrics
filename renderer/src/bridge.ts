@@ -71,6 +71,12 @@ export interface AMLyricsNative {
   getLyricSources(): LyricSourcesConfig;
   /** 设置歌词源优先级（高→低） */
   setLyricSources(priority: string[]): void;
+  /** 读取当前歌曲单独指定的匹配源（'' 表示跟随全局优先级） */
+  getSongSource(title: string, artist: string): string;
+  /** 为当前歌曲单独指定匹配源（'' 表示清除） */
+  setSongSource(title: string, artist: string, source: string, duration: number): void;
+  /** 重新获取封面 + 歌词（绕过缓存，走完整重试链） */
+  refetchCurrent(title: string, artist: string, duration: number): void;
   log(message: string): void;
 }
 
@@ -214,6 +220,33 @@ export function nativeGetLyricSources(): LyricSourcesConfig | undefined {
 export function nativeSetLyricSources(priority: string[]): void {
   try {
     nativeBridge()?.setLyricSources(priority);
+  } catch {
+    // ignore
+  }
+}
+
+/** 读取当前歌曲单独指定的匹配源（'' 表示跟随全局优先级） */
+export function nativeGetSongSource(title: string, artist: string): string {
+  try {
+    return nativeBridge()?.getSongSource(title, artist) || '';
+  } catch {
+    return '';
+  }
+}
+
+/** 为当前歌曲单独指定匹配源（'' 清除并跟随全局优先级） */
+export function nativeSetSongSource(title: string, artist: string, source: string, duration: number): void {
+  try {
+    nativeBridge()?.setSongSource(title, artist, source, duration);
+  } catch {
+    // ignore
+  }
+}
+
+/** 重新获取封面 + 歌词：绕过缓存，按源重试 3 次后依次切换 */
+export function nativeRefetchCurrent(title: string, artist: string, duration: number): void {
+  try {
+    nativeBridge()?.refetchCurrent(title, artist, duration);
   } catch {
     // ignore
   }

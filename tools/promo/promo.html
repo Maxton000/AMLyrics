@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AMLyrics 宣传片合成</title>
+<style>
+@font-face {
+  font-family: 'NotoSC';
+  src: url('file:///C:/Windows/Fonts/NotoSansSC-VF.ttf');
+  font-weight: 100 900;
+}
+@font-face {
+  font-family: 'InterX';
+  font-weight: 800;
+  src: url('../../renderer/Inter-800-SU5XVJMF.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'InterX';
+  font-weight: 700;
+  src: url('../../renderer/Inter-700-SU5XVJMF.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'InterX';
+  font-weight: 600;
+  src: url('../../renderer/Inter-600-R6Y2SZCR.woff2') format('woff2');
+}
+
+:root {
+  --ink: #eef2f6;
+  --muted: rgba(238, 242, 246, 0.58);
+  --dim: rgba(238, 242, 246, 0.3);
+  --teal: #5eead4;
+  --teal-deep: #2dd4bf;
+  --amber: #ffb26b;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: #05080b;
+  font-family: 'NotoSC', 'Microsoft YaHei', sans-serif;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+#stage {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: #05080b;
+}
+
+/* ---------- 背景层 ---------- */
+#bg {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(1100px 700px at 62% 34%, rgba(45, 212, 191, 0.16), transparent 70%),
+    radial-gradient(900px 620px at 18% 78%, rgba(80, 120, 255, 0.12), transparent 72%),
+    #05080b;
+}
+
+#bg-cover {
+  position: absolute;
+  inset: -6%;
+  background: url('assets/cover.jpg') center/cover no-repeat;
+  filter: blur(34px) saturate(1.15);
+  opacity: 0;
+}
+
+#vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 100% at 50% 50%, transparent 42%, rgba(0, 0, 0, 0.72) 100%);
+  pointer-events: none;
+}
+
+#grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.05;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.55'/></svg>");
+  pointer-events: none;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* ---------- 通用文字 ---------- */
+.eyebrow {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--teal);
+  font-family: 'InterX', 'NotoSC', sans-serif;
+}
+
+.h1 {
+  font-size: 86px;
+  font-weight: 800;
+  line-height: 1.24;
+  letter-spacing: 0.005em;
+}
+
+.h2 {
+  font-size: 66px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: 0.005em;
+}
+
+.sub {
+  font-size: 34px;
+  font-weight: 400;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.line { display: block; white-space: nowrap; }
+.accent { color: var(--teal); }
+
+.char { display: inline-block; will-change: transform, opacity, filter; }
+
+/* 词条 */
+.bullet {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 31px;
+  font-weight: 400;
+  color: rgba(238, 242, 246, 0.74);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.bullet .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--teal);
+  flex: none;
+  box-shadow: 0 0 16px rgba(94, 234, 212, 0.8);
+}
+
+/* 药丸 */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(238, 242, 246, 0.18);
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 24px;
+  font-weight: 600;
+  color: rgba(238, 242, 246, 0.86);
+  white-space: nowrap;
+  backdrop-filter: blur(6px);
+}
+.chip b { color: var(--teal); font-weight: 700; }
+
+/* ---------- 卡片（应用画面） ---------- */
+.card {
+  position: absolute;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 50px 130px rgba(0, 0, 0, 0.66),
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    0 0 90px rgba(45, 212, 191, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  background: #000;
+  opacity: 0;
+  visibility: hidden;
+}
+.card video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  /* 缩到卡片尺寸后轻微提亮，保证小字在 1080p 下依然清楚 */
+  filter: brightness(1.07) saturate(1.05);
+}
+.card .inner {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---------- 场景 1 ---------- */
+#s1 .wrap { position: absolute; left: 120px; top: 268px; }
+#s1 .label { margin-bottom: 34px; }
+#s1 .h1 { font-size: 92px; }
+#s1 .sub { margin-top: 44px; }
+#s1-glow {
+  position: absolute;
+  width: 900px; height: 900px;
+  left: 1080px; top: 90px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(45, 212, 191, 0.14), transparent 66%);
+  filter: blur(20px);
+}
+#s1-shot {
+  position: absolute;
+  right: -160px; top: 150px;
+  width: 780px; height: 780px;
+  border-radius: 40px;
+  overflow: hidden;
+  opacity: 0;
+  box-shadow: 0 60px 140px rgba(0, 0, 0, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+#s1-shot img { width: 100%; height: 100%; object-fit: cover; filter: saturate(1.05); }
+
+/* ---------- 场景 2 ---------- */
+#s2 .wrap { position: absolute; left: 120px; top: 330px; }
+#s2 .wordmark {
+  font-family: 'InterX', sans-serif;
+  font-size: 186px;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.98;
+  overflow: hidden;
+  height: 200px;
+}
+#s2 .wordmark span { display: block; }
+#s2 .rule {
+  height: 3px;
+  width: 560px;
+  margin: 26px 0 30px;
+  background: linear-gradient(90deg, var(--teal), rgba(94, 234, 212, 0));
+  transform-origin: left center;
+}
+#s2 .sub { font-size: 38px; color: rgba(238, 242, 246, 0.8); }
+#s2 .chips { display: flex; gap: 16px; margin-top: 56px; }
+
+/* ---------- 场景 3/4 文字列 ---------- */
+.col { position: absolute; width: 620px; }
+.col .h2 { margin-top: 26px; }
+.col .bullets { margin-top: 62px; display: flex; flex-direction: column; gap: 26px; }
+
+/* ---------- 场景 5 ---------- */
+#s5 .head { position: absolute; left: 0; right: 0; top: 128px; text-align: center; }
+#s5 .h2 { font-size: 62px; margin-top: 24px; }
+#s5 .chips { display: flex; justify-content: center; gap: 16px; margin-top: 34px; }
+
+/* ---------- 场景 6 ---------- */
+#s6-wall {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(1200px 800px at 78% 18%, rgba(70, 110, 255, 0.28), transparent 70%),
+    radial-gradient(900px 700px at 12% 88%, rgba(45, 212, 191, 0.18), transparent 72%),
+    linear-gradient(160deg, #0a1020 0%, #101a2b 48%, #060a12 100%);
+}
+#s6-taskbar {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 54px;
+  background: rgba(8, 12, 20, 0.72);
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  align-items: center;
+  padding: 0 26px;
+  gap: 14px;
+}
+#s6-taskbar .app {
+  width: 22px; height: 22px; border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+}
+#s6-taskbar .app.on { background: linear-gradient(140deg, var(--teal), #2f7bff); box-shadow: 0 0 14px rgba(94, 234, 212, 0.5); }
+#s6-taskbar .spacer { flex: 1; }
+#s6-taskbar .clock { font-size: 16px; color: rgba(255, 255, 255, 0.6); font-family: 'InterX', sans-serif; }
+
+#s6 .text { position: absolute; left: 120px; top: 300px; width: 700px; }
+#s6 .h2 { margin-top: 26px; font-size: 70px; }
+#s6 .sub { margin-top: 48px; font-size: 30px; line-height: 1.7; }
+
+/* ---------- 场景 7 ---------- */
+#s7 .num {
+  position: absolute;
+  right: 44px;
+  top: 190px;
+  font-family: 'InterX', sans-serif;
+  font-size: 520px;
+  font-weight: 800;
+  line-height: 1;
+  color: transparent;
+  -webkit-text-stroke: 2px rgba(94, 234, 212, 0.22);
+  letter-spacing: -0.05em;
+}
+#s7 .wrap { position: absolute; left: 168px; top: 300px; width: 1000px; }
+#s7 .word { font-size: 104px; font-weight: 800; letter-spacing: 0.01em; }
+#s7 .desc { font-size: 34px; color: var(--muted); margin-top: 28px; letter-spacing: 0.02em; }
+#s7 .bar {
+  position: absolute;
+  left: 168px; top: 486px;
+  height: 4px; width: 220px;
+  background: linear-gradient(90deg, var(--teal), rgba(94, 234, 212, 0));
+}
+#s7 .list {
+  position: absolute;
+  left: 168px; top: 612px;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+#s7 .item {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 27px;
+  color: rgba(238, 242, 246, 0.26);
+  letter-spacing: 0.02em;
+  transition: none;
+}
+#s7 .item.on { color: rgba(238, 242, 246, 0.92); }
+#s7 .item i {
+  width: 26px; height: 2px;
+  background: currentColor;
+  opacity: 0.5;
+}
+#s7 .count {
+  position: absolute;
+  right: 120px; bottom: 110px;
+  font-family: 'InterX', sans-serif;
+  font-size: 26px;
+  letter-spacing: 0.2em;
+  color: var(--dim);
+}
+
+/* ---------- 场景 8 ---------- */
+#s8 .center { position: absolute; left: 0; right: 0; top: 300px; text-align: center; }
+#s8 .wordmark {
+  font-family: 'InterX', sans-serif;
+  font-size: 150px;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+#s8 .tag { font-size: 44px; font-weight: 600; margin-top: 34px; letter-spacing: 0.06em; }
+#s8 .url {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 62px;
+  padding: 18px 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(94, 234, 212, 0.36);
+  background: rgba(94, 234, 212, 0.09);
+  font-family: 'InterX', 'NotoSC', sans-serif;
+  font-size: 30px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+#s8 .meta { margin-top: 34px; font-size: 27px; color: rgba(238, 242, 246, 0.52); letter-spacing: 0.14em; }
+
+/* 常驻角标 */
+#mark {
+  position: absolute;
+  left: 120px;
+  bottom: 74px;
+  font-family: 'InterX', sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: rgba(238, 242, 246, 0.34);
+  opacity: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#mark i {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--teal);
+  box-shadow: 0 0 12px rgba(94, 234, 212, 0.9);
+}
+
+/* 场景 6 的小窗 */
+#s6 .card.mini {
+  width: 680px; height: 440px;
+  right: 150px; top: 330px;
+  border-radius: 16px;
+}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg"></div>
+  <div id="bg-cover"></div>
+  <div id="vignette"></div>
+
+  <!-- ============ 1 开场 ============ -->
+  <div class="scene" id="s1">
+    <div id="s1-glow"></div>
+    <div id="s1-shot"><img src="assets/cover.jpg" alt=""></div>
+    <div class="wrap">
+      <div class="eyebrow label" id="s1-label" data-text="DESKTOP LYRICS · WINDOWS"></div>
+      <div class="h1">
+        <span class="line" id="s1-a" data-text="桌面歌词，"></span>
+        <span class="line" id="s1-b" data-text="还能更好看吗？"></span>
+      </div>
+      <div class="sub" id="s1-sub" data-text="想找一个愿意常驻桌面的，真的很难。"></div>
+    </div>
+  </div>
+
+  <!-- ============ 2 品牌 ============ -->
+  <div class="scene" id="s2">
+    <div class="wrap">
+      <div class="wordmark"><span id="s2-word">AMLyrics</span></div>
+      <div class="rule" id="s2-rule"></div>
+      <div class="sub" id="s2-sub" data-text="Windows 桌面歌词播放器"></div>
+      <div class="chips" id="s2-chips">
+        <div class="chip">SMTC <b>系统级识别</b></div>
+        <div class="chip">AMLL <b>逐字渲染</b></div>
+        <div class="chip">Apache-2.0 <b>开源</b></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 3 逐字歌词 ============ -->
+  <div class="scene" id="s3">
+    <div class="col" style="left:120px; top:300px;">
+      <div class="eyebrow" data-text="01 — 逐字歌词"></div>
+      <div class="h2">
+        <span class="line" id="s3-a" data-text="每个字，"></span>
+        <span class="line" id="s3-b" data-text="都踩在拍子上。"></span>
+      </div>
+      <div class="bullets">
+        <div class="bullet"><i class="dot"></i>AMLL 同源渲染引擎，逐字高亮</div>
+        <div class="bullet"><i class="dot"></i>翻译 / 罗马音，一眼看懂外文歌</div>
+        <div class="bullet"><i class="dot"></i>背景随封面流动，滚动顺滑</div>
+      </div>
+    </div>
+    <div class="card" id="s3-card" style="left:880px; top:150px; width:920px; height:621px;">
+      <div class="inner" id="s3-inner"><video id="v-lyrics" muted playsinline preload="auto" src="out/lyrics/clip.mp4"></video></div>
+    </div>
+  </div>
+
+  <!-- ============ 4 零配置 ============ -->
+  <div class="scene" id="s4">
+    <div class="card" id="s4-card" style="left:120px; top:170px; width:920px; height:621px;">
+      <div class="inner" id="s4-inner"><video id="v-player" muted playsinline preload="auto" src="out/player/clip.mp4"></video></div>
+    </div>
+    <div class="col" style="left:1150px; top:300px;">
+      <div class="eyebrow" data-text="02 — 零配置"></div>
+      <div class="h2">
+        <span class="line" id="s4-a" data-text="你已经会用了，"></span>
+        <span class="line" id="s4-b" data-text="打开就行。"></span>
+      </div>
+      <div class="bullets">
+        <div class="bullet"><i class="dot"></i>系统 SMTC 直读播放状态</div>
+        <div class="bullet"><i class="dot"></i>封面与歌单自动联网补全</div>
+        <div class="bullet"><i class="dot"></i>大时钟、进度、控制一屏到位</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 5 设置 ============ -->
+  <div class="scene" id="s5">
+    <div class="head">
+      <div class="eyebrow" data-text="03 — 都能调"></div>
+      <div class="h2" id="s5-h" data-text="歌词慢了半拍？自己拧。"></div>
+      <div class="chips" id="s5-chips">
+        <div class="chip">字体大小 <b>75%–150%</b></div>
+        <div class="chip">歌词时差 <b>±10 秒</b></div>
+        <div class="chip">歌词源 <b>可排序</b></div>
+      </div>
+    </div>
+    <div class="card" id="s5-card" style="left:575px; top:330px; width:770px; height:640px;">
+      <div class="inner" id="s5-inner"><video id="v-settings" muted playsinline preload="auto" src="out/settings/clip.mp4"></video></div>
+    </div>
+  </div>
+
+  <!-- ============ 6 桌面小挂件 ============ -->
+  <div class="scene" id="s6">
+    <div id="s6-wall"></div>
+    <div id="s6-taskbar">
+      <div class="app"></div>
+      <div class="app on"></div>
+      <div class="app"></div>
+      <div class="spacer"></div>
+    </div>
+    <div class="text">
+      <div class="eyebrow" data-text="04 — 自由摆放"></div>
+      <div class="h2">
+        <span class="line" id="s6-a" data-text="缩到角落，"></span>
+        <span class="line" id="s6-b" data-text="也不挡事。"></span>
+      </div>
+      <div class="sub" id="s6-sub" data-text="窗口随意拖动、缩放，置顶陪你写代码。"></div>
+    </div>
+    <div class="card mini" id="s6-card">
+      <div class="inner" id="s6-inner"><video id="v-mini" muted playsinline preload="auto" src="out/mini/clip.mp4"></video></div>
+    </div>
+  </div>
+
+  <!-- ============ 7 特性快闪 ============ -->
+  <div class="scene" id="s7">
+    <div class="num" id="s7-num">01</div>
+    <div class="bar" id="s7-bar"></div>
+    <div class="wrap">
+      <div class="word" id="s7-word"></div>
+      <div class="desc" id="s7-desc"></div>
+    </div>
+    <div class="list" id="s7-list">
+      <div class="item"><i></i>系统级识别</div>
+      <div class="item"><i></i>逐字 TTML</div>
+      <div class="item"><i></i>四源兜底</div>
+      <div class="item"><i></i>Apache-2.0 开源</div>
+    </div>
+    <div class="count" id="s7-count">01 / 04</div>
+  </div>
+
+  <!-- ============ 8 结尾 ============ -->
+  <div class="scene" id="s8">
+    <div class="center">
+      <div class="wordmark" id="s8-word">AMLyrics</div>
+      <div class="tag" id="s8-tag" data-text="把桌面，还给音乐。"></div>
+      <div><span class="url" id="s8-url">github.com/Maxton000/AMLyrics</span></div>
+      <div class="meta" id="s8-meta">开源 · 免费 · 无广告 · Windows 10 / 11</div>
+    </div>
+  </div>
+
+  <div id="mark"><i></i>AMLYRICS</div>
+  <div id="grain"></div>
+</div>
+
+<script>
+'use strict';
+
+/* ============================================================
+ * 时间轴驱动的确定性渲染：给定 t（秒），算出每个元素的唯一状态。
+ * 不用 CSS 动画 / transition —— 逐帧截屏时才能做到完全可复现。
+ * ============================================================ */
+
+var W = 1920;
+var H = 1080;
+
+function clamp01(x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
+function easeOutCubic(x) { var p = clamp01(x); return 1 - Math.pow(1 - p, 3); }
+function easeInOutCubic(x) {
+  var p = clamp01(x);
+  return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+}
+function easeOutQuint(x) { var p = clamp01(x); return 1 - Math.pow(1 - p, 5); }
+function $(id) { return document.getElementById(id); }
+
+/** 把文本拆成单字 span，便于逐字入场 */
+function splitChars(el) {
+  if (el._chars) return el._chars;
+  var text = el.dataset.text !== undefined ? el.dataset.text : el.textContent;
+  el.textContent = '';
+  var chars = [];
+  Array.from(text).forEach(function (ch) {
+    var s = document.createElement('span');
+    s.className = 'char';
+    s.textContent = ch === ' ' ? '\u00a0' : ch;
+    el.appendChild(s);
+    chars.push(s);
+  });
+  el._chars = chars;
+  return chars;
+}
+
+/** 逐字入场：模糊 + 上浮 + 淡入 */
+function revealChars(el, t, start, perChar, dur) {
+  var chars = splitChars(el);
+  chars.forEach(function (s, i) {
+    var p = easeOutCubic((t - start - i * perChar) / dur);
+    s.style.opacity = p;
+    s.style.transform = 'translateY(' + ((1 - p) * 26).toFixed(2) + 'px)';
+    s.style.filter = 'blur(' + ((1 - p) * 9).toFixed(2) + 'px)';
+  });
+}
+
+/** 整体淡入淡出（带位移） */
+function fade(el, t, inStart, inDur, outStart, outDur, dy) {
+  var a = easeOutCubic((t - inStart) / inDur);
+  var b = outStart === null ? 0 : easeOutCubic((t - outStart) / (outDur || 0.5));
+  var o = clamp01(a) * (1 - clamp01(b));
+  el.style.opacity = o;
+  el.style.transform = 'translateY(' + ((1 - clamp01(a)) * (dy === undefined ? 24 : dy)).toFixed(2) + 'px)';
+  el.style.visibility = o < 0.004 ? 'hidden' : 'visible';
+  return o;
+}
+
+/** 场景整体可见性 */
+function setScene(el, t, start, end, fadeIn, fadeOut) {
+  var a = easeOutCubic((t - start) / (fadeIn || 0.6));
+  var b = easeOutCubic((t - (end - (fadeOut || 0.6))) / (fadeOut || 0.6));
+  var o = clamp01(a) * (1 - clamp01(b));
+  el.style.opacity = o;
+  el.style.visibility = o < 0.004 ? 'hidden' : 'visible';
+  el.style.display = o < 0.004 ? 'none' : 'block';
+  return o;
+}
+
+var vid = {
+  lyrics: $('v-lyrics'),
+  player: $('v-player'),
+  settings: $('v-settings'),
+  mini: $('v-mini')
+};
+var clipDur = { lyrics: 20.9, player: 9.8, settings: 11.4, mini: 15.1 };
+
+/** 把视频定位到指定时间点（返回 Promise，等真正解码到该帧） */
+function seekVideo(name, time) {
+  var v = vid[name];
+  if (!v) return null;
+  var target = Math.max(0, Math.min(clipDur[name] - 0.05, time));
+  if (Math.abs(v.currentTime - target) < 0.004) return null;
+  return new Promise(function (resolve) {
+    var done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      v.removeEventListener('seeked', finish);
+      resolve();
+    }
+    v.addEventListener('seeked', finish);
+    try { v.currentTime = target; } catch (e) { finish(); }
+    setTimeout(finish, 400);
+  });
+}
+
+var jobs = [];
+
+/* ============ 场景 1：0 - 6.0 ============ */
+var S1 = { start: 0.0, end: 6.0 };
+function s1(t) {
+  var o = setScene($('s1'), t, S1.start, S1.end, 0.9, 0.7);
+  if (o < 0.004) return;
+  revealChars($('s1-label'), t, 0.5, 0.012, 0.5);
+  revealChars($('s1-a'), t, 0.95, 0.055, 0.55);
+  revealChars($('s1-b'), t, 1.65, 0.06, 0.55);
+  fade($('s1-sub'), t, 3.05, 0.7, null, 0);
+  var shot = $('s1-shot');
+  var p = easeOutQuint((t - 1.2) / 2.4);
+  shot.style.opacity = (0.92 * p).toFixed(3);
+  shot.style.transform =
+    'translate(' + ((1 - p) * 70).toFixed(1) + 'px,' + ((1 - p) * -40).toFixed(1) + 'px) rotate(' + ((1 - p) * 3).toFixed(2) + 'deg)';
+  var glow = $('s1-glow');
+  glow.style.opacity = (0.55 + 0.25 * Math.sin(t * 0.9)).toFixed(3);
+}
+
+/* ============ 场景 2：6.0 - 12.0 ============ */
+var S2 = { start: 6.0, end: 12.0 };
+function s2(t) {
+  var o = setScene($('s2'), t, S2.start, S2.end, 0.7, 0.7);
+  var coverP = clamp01((t - 5.6) / 1.8);
+  var bgc = $('bg-cover');
+  bgc.style.opacity = (0.34 * coverP * (1 - clamp01((t - 33.0) / 3.0))).toFixed(3);
+  if (o < 0.004) return;
+
+  var w = $('s2-word');
+  var p = easeOutQuint((t - 6.35) / 1.0);
+  w.style.transform = 'translateY(' + ((1 - p) * 108).toFixed(2) + '%)';
+  w.style.opacity = clamp01(p * 2).toFixed(3);
+
+  var rule = $('s2-rule');
+  var r = easeOutQuint((t - 7.3) / 0.9);
+  rule.style.transform = 'scaleX(' + r.toFixed(3) + ')';
+
+  revealChars($('s2-sub'), t, 7.9, 0.035, 0.5);
+
+  var chips = $('s2-chips').children;
+  for (var i = 0; i < chips.length; i++) {
+    var cp = easeOutCubic((t - 8.55 - i * 0.16) / 0.6);
+    chips[i].style.opacity = cp;
+    chips[i].style.transform = 'translateY(' + ((1 - cp) * 18).toFixed(1) + 'px)';
+  }
+}
+
+/* ============ 场景 3：12.0 - 26.0 逐字歌词 ============ */
+var S3 = { start: 12.0, end: 26.0 };
+function s3(t) {
+  var o = setScene($('s3'), t, S3.start - 0.35, S3.end, 0.5, 0.3);
+  var card = $('s3-card');
+  var p = easeOutQuint((t - 11.6) / 1.0);
+  card.style.opacity = clamp01(p).toFixed(3);
+  card.style.visibility = p < 0.004 ? 'hidden' : 'visible';
+  card.style.transform =
+    'translateX(' + ((1 - p) * 90).toFixed(1) + 'px) scale(' + (1.05 - 0.05 * p).toFixed(4) + ')';
+
+  var inner = $('s3-inner');
+  var z = 1 + 0.035 * easeInOutCubic((t - 12.6) / 13.0);
+  inner.style.transform = 'scale(' + z.toFixed(4) + ')';
+  inner.style.transformOrigin = '34% 42%';
+
+  revealChars($('s3-a'), t, 12.1, 0.06, 0.55);
+  revealChars($('s3-b'), t, 12.55, 0.06, 0.55);
+
+  var bullets = document.querySelectorAll('#s3 .bullet');
+  for (var i = 0; i < bullets.length; i++) {
+    fade(bullets[i], t, 13.4 + i * 0.42, 0.6, null, 0, 18);
+  }
+
+  if (o > 0.004) jobs.push(seekVideo('lyrics', 3.9 + (t - S3.start)));
+}
+
+/* ============ 场景 4：26.0 - 35.0 零配置 ============ */
+var S4 = { start: 26.0, end: 35.0 };
+function s4(t) {
+  var o = setScene($('s4'), t, S4.start - 0.35, S4.end, 0.5, 0.3);
+  var card = $('s4-card');
+  var p = easeOutQuint((t - 25.6) / 1.0);
+  card.style.opacity = clamp01(p).toFixed(3);
+  card.style.visibility = p < 0.004 ? 'hidden' : 'visible';
+  card.style.transform =
+    'translateX(' + (-(1 - p) * 90).toFixed(1) + 'px) scale(' + (1.05 - 0.05 * p).toFixed(4) + ')';
+
+  var inner = $('s4-inner');
+  inner.style.transform = 'scale(' + (1.06 + 0.02 * easeInOutCubic((t - 26.6) / 8.0)).toFixed(4) + ')';
+  inner.style.transformOrigin = '50% 44%';
+
+  revealChars($('s4-a'), t, 26.1, 0.05, 0.55);
+  revealChars($('s4-b'), t, 26.55, 0.07, 0.55);
+  var bullets = document.querySelectorAll('#s4 .bullet');
+  for (var i = 0; i < bullets.length; i++) {
+    fade(bullets[i], t, 27.35 + i * 0.4, 0.6, null, 0, 18);
+  }
+  if (o > 0.004) jobs.push(seekVideo('player', 0.5 + (t - S4.start)));
+}
+
+/* ============ 场景 5：35.0 - 44.5 设置 ============ */
+var S5 = { start: 35.0, end: 44.5 };
+function s5(t) {
+  var o = setScene($('s5'), t, S5.start - 0.35, S5.end, 0.5, 0.3);
+  if (o < 0.004) return;
+
+  revealChars($('s5-h'), t, 35.05, 0.035, 0.5);
+
+  var chips = $('s5-chips').children;
+  for (var i = 0; i < chips.length; i++) {
+    var cp = easeOutCubic((t - 36.0 - i * 0.13) / 0.55);
+    chips[i].style.opacity = cp;
+    chips[i].style.transform = 'translateY(' + ((1 - cp) * 16).toFixed(1) + 'px)';
+  }
+
+  var card = $('s5-card');
+  var p = easeOutQuint((t - 34.8) / 1.1);
+  card.style.opacity = clamp01(p * 1.2).toFixed(3);
+  card.style.visibility = p < 0.004 ? 'hidden' : 'visible';
+  card.style.transform = 'translateY(' + ((1 - p) * 54).toFixed(1) + 'px) scale(' + (0.97 + 0.03 * p).toFixed(4) + ')';
+
+  var inner = $('s5-inner');
+  inner.style.transform = 'scale(1.42)';
+  inner.style.transformOrigin = '50% 47%';
+
+  // 面板在片段 1.5s 左右才滑入，直接从这里起播，避免前 1s 重复播放页画面
+  jobs.push(seekVideo('settings', 1.5 + (t - S5.start)));
+}
+
+/* ============ 场景 6：44.5 - 53.0 小挂件 ============ */
+var S6 = { start: 44.5, end: 53.0 };
+function s6(t) {
+  var o = setScene($('s6'), t, S6.start - 0.35, S6.end, 0.5, 0.3);
+  if (o < 0.004) return;
+
+  revealChars($('s6-a'), t, 44.55, 0.06, 0.55);
+  revealChars($('s6-b'), t, 45.0, 0.07, 0.55);
+  fade($('s6-sub'), t, 45.95, 0.7, null, 0, 20);
+
+  var card = $('s6-card');
+  var p = easeOutQuint((t - 44.75) / 1.1);
+  card.style.opacity = clamp01(p * 1.15).toFixed(3);
+  card.style.visibility = p < 0.004 ? 'hidden' : 'visible';
+  card.style.transform =
+    'translate(' + ((1 - p) * 60).toFixed(1) + 'px,' + ((1 - p) * 30).toFixed(1) + 'px) scale(' + (0.94 + 0.06 * p).toFixed(4) + ')';
+
+  var inner = $('s6-inner');
+  inner.style.transform = 'scale(' + (1 + 0.03 * easeInOutCubic((t - 45.4) / 7.5)).toFixed(4) + ')';
+
+  jobs.push(seekVideo('mini', 5.6 + (t - S6.start)));
+}
+
+/* ============ 场景 7：53.0 - 62.5 快闪 ============ */
+var S7 = { start: 53.0, end: 62.5 };
+var FEATS = [
+  { word: '系统级识别', desc: 'SMTC 直连，主流播放器通吃' },
+  { word: '逐字 TTML', desc: '一个字一个字的流光' },
+  { word: '四源兜底', desc: '网易云 / QQ / 酷狗 / AMLL 库' },
+  { word: 'Apache-2.0', desc: '完全开源，代码可审计' }
+];
+function s7(t) {
+  var o = setScene($('s7'), t, S7.start - 0.35, S7.end, 0.5, 0.3);
+  if (o < 0.004) return;
+
+  var span = (S7.end - S7.start) / FEATS.length; // 2.375s 一条
+  // 场景容器比内容提前淡入，此处 0 也要夹住，避免负索引
+  var idx = Math.max(0, Math.min(FEATS.length - 1, Math.floor((t - S7.start) / span)));
+  var local = (t - S7.start) - idx * span;
+  var f = FEATS[idx];
+
+  var p = easeOutQuint(local / 0.55);
+  var out = clamp01((local - (span - 0.32)) / 0.32);
+
+  var word = $('s7-word');
+  var desc = $('s7-desc');
+  var num = $('s7-num');
+  var bar = $('s7-bar');
+
+  if (word.dataset.cur !== String(idx)) {
+    word.dataset.cur = String(idx);
+    word.textContent = f.word;
+    desc.textContent = f.desc;
+    num.textContent = idx < 9 ? '0' + (idx + 1) : String(idx + 1);
+  }
+
+  var slide = (1 - p) * 60 - out * 40;
+  word.style.opacity = (clamp01(p) * (1 - out)).toFixed(3);
+  word.style.transform = 'translateX(' + slide.toFixed(1) + 'px)';
+  word.style.filter = 'blur(' + ((1 - p) * 8).toFixed(2) + 'px)';
+
+  desc.style.opacity = (clamp01((local - 0.18) / 0.4) * (1 - out)).toFixed(3);
+  desc.style.transform = 'translateX(' + (slide * 0.7).toFixed(1) + 'px)';
+
+  num.style.opacity = (0.55 * clamp01(p) * (1 - out)).toFixed(3);
+  num.style.transform = 'translateX(' + ((1 - p) * 40).toFixed(1) + 'px)';
+
+  var bw = easeOutQuint(local / 0.5) * 220;
+  bar.style.width = bw.toFixed(1) + 'px';
+  bar.style.opacity = (1 - out).toFixed(3);
+
+  $('s7-count').textContent = '0' + (idx + 1) + ' / 04';
+
+  var items = $('s7-list').children;
+  for (var k = 0; k < items.length; k++) {
+    var on = k === idx;
+    items[k].className = 'item' + (on ? ' on' : '');
+    items[k].style.opacity = (on ? 1 : 0.55) * (1 - out);
+  }
+}
+
+/* ============ 场景 8：62.5 - 71.0 结尾 ============ */
+var S8 = { start: 62.5, end: 71.0 };
+function s8(t) {
+  var o = setScene($('s8'), t, S8.start - 0.45, S8.end, 1.0, 1.0);
+  var bgc = $('bg-cover');
+  if (t > 62) {
+    bgc.style.opacity = (0.3 * clamp01((t - 62.0) / 2.0)).toFixed(3);
+  }
+  if (o < 0.004) return;
+
+  var w = $('s8-word');
+  var p = easeOutQuint((t - 62.25) / 1.1);
+  w.style.opacity = clamp01(p * 1.1).toFixed(3);
+  w.style.transform = 'translateY(' + ((1 - p) * 34).toFixed(1) + 'px)';
+  w.style.filter = 'blur(' + ((1 - p) * 10).toFixed(2) + 'px)';
+
+  revealChars($('s8-tag'), t, 63.05, 0.05, 0.5);
+
+  var url = $('s8-url');
+  var up = easeOutCubic((t - 63.95) / 0.7);
+  url.style.opacity = up;
+  url.style.transform = 'translateY(' + ((1 - up) * 18).toFixed(1) + 'px)';
+
+  fade($('s8-meta'), t, 64.55, 0.7, null, 0, 14);
+}
+
+/* ============ 主循环 ============ */
+var SCENES = [s1, s2, s3, s4, s5, s6, s7, s8];
+
+function render(t) {
+  jobs = [];
+  for (var i = 0; i < SCENES.length; i++) SCENES[i](t);
+  var markO = clamp01((t - 12.4) / 0.8) * (1 - clamp01((t - 61.6) / 0.8));
+  var markEl = $('mark');
+  markEl.style.opacity = (0.9 * markO).toFixed(3);
+  return jobs.filter(function (j) { return j && typeof j.then === 'function'; });
+}
+
+window.TOTAL = 71.0;
+
+window.seek = function (t) {
+  var pending = render(t);
+  var after = pending.length > 0 ? Promise.all(pending) : Promise.resolve();
+  return after.then(function () {
+    return new Promise(function (resolve) {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () { resolve(true); });
+      });
+    });
+  });
+};
+
+/* 预加载全部视频首帧，避免渲染时出现黑帧 */
+function waitReady() {
+  var list = Object.keys(vid).map(function (k) {
+    var v = vid[k];
+    return new Promise(function (resolve) {
+      if (v.readyState >= 2) return resolve();
+      v.addEventListener('loadeddata', resolve, { once: true });
+      setTimeout(resolve, 6000);
+    });
+  });
+  return Promise.all(list).then(function () { return true; });
+}
+
+window.ready = waitReady().then(function () {
+  render(0);
+  return true;
+});
+</script>
+</body>
+</html>

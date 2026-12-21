@@ -289,6 +289,22 @@ const FETCHERS = {
   amll_ttml: fetchAmllTtml
 };
 
+/**
+ * 单源歌词获取（统一封面+歌词流水线用）。
+ * 不读/写缓存、不做优先级仲裁：每次调用都是一次真实网络尝试，便于按源重试。
+ * 失败统一返回 undefined，由流水线决定是否重试或切换下一个源。
+ */
+async function fetchLyricFromSource(source, title, artist, duration) {
+  const fetcher = FETCHERS[source];
+  if (typeof fetcher !== 'function') return undefined;
+  try {
+    return await fetcher(title, artist, duration);
+  } catch (error) {
+    log(`${source} single-source fetch failed: ${error.message}`);
+    return undefined;
+  }
+}
+
 function toSourceResult(source, promise) {
   return promise.then(
     result => ({ source, result }),
@@ -392,6 +408,7 @@ async function fetchLyric(title, artist, duration, generation, onResult, onError
 
 module.exports = {
   fetchLyric,
+  fetchLyricFromSource,
   setSourcePriority,
   getSourcePriority,
   ALL_SOURCES,
