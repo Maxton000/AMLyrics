@@ -859,15 +859,22 @@ const App: React.FC = () => {
     const isNewSong: boolean = newKey !== songKeyRef.current;
     setPlayback(p);
 
-    // 暂停时保持已显示进度：系统 SMTC 的进度无法可靠匹配，暂停快照常把 position 报成
-    // 0（回滚到 00:00）。同一首歌暂停期间一律沿用上次显示值；首次进入（尚无显示值）
-    // 或切歌时用系统值初始化，避免把新歌进度错误保留成上一首的数值。
-    const effective: number = (!isNewSong && p.state === 'paused' && liveTimeRef.current > 0)
-      ? liveTimeRef.current
-      : compensated;
+    // 进度回退保护：系统 SMTC 的进度无法可靠匹配，暂停/恢复快照常把 position 报成 0。
+    // 同一首歌内，只要系统上报值明显小于当前已显示进度，就视为脏数据，沿用已显示进度；
+    // 这样暂停期间不会回滚到 00:00，恢复播放时也会从保留的进度继续由 RAF 推进。
+    // 两种例外仍采用系统值：
+    //   1) 新歌 / idle：用系统值初始化，避免把上一首的进度带到新歌；
+    //   2) 单曲循环：旧进度已接近曲末且系统回到开头，是真实重播。
+    const displayed: number = liveTimeRef.current;
+    const nearEnd: boolean = p.duration > 0 && displayed >= p.duration - 3000;
+    const restartedAtBeginning: boolean = nearEnd && compensated <= 2000;
+    const rollback: boolean = !isNewSong && displayed > 2000 &&
+      compensated < displayed - 2000 && !restartedAtBeginning;
+    const effective: number = rollback ? displayed : compensated;
 
     // 拖动进度条期间：不覆盖拖动预览位置，其余状态正常更新
     if (!progressDraggingRef.current) {
+      // 用 effective 作为新基准并把状态设为系统当前状态：暂停时冻结、恢复时从该位置继续走
       baseRef.current = { position: effective, state: p.state, syncTime: performance.now() };
       setCurrentTime(Math.floor(effective));
     }
